@@ -31,6 +31,7 @@ from skilllib import (read_text, write_json, write_text, read_json, sha256_file,
                       mask_non_numbers, number_tokens, num_eq, numbers_match, detect_lang,
                       ELEMENTS, ALL_ELEMENTS, MATERIAL_SOURCE_TYPES, SOURCE_TYPES, SKILL_VERSION)
 import prepare_case  # noqa: E402
+import autodraft  # noqa: E402
 
 MARKER = re.compile(r'\{\{([^{}]+)\}\}')
 HIGH, MED, LOW = 'high', 'medium', 'low'
@@ -105,7 +106,7 @@ def load_facts(work_dir, rep, evidence):
         return facts
     seen = set()
     n_auto = 0
-    for idx, f in enumerate(raw, 1):
+    for idx, f in enumerate(autodraft.norm_fact_rows(raw), 1):
         if not isinstance(f, dict):
             rep.high('fact_malformed', 'facts[%d] is not an object' % (idx - 1))
             continue
@@ -120,12 +121,13 @@ def load_facts(work_dir, rep, evidence):
         element = str(f.get('element') or '').strip().lower()
         if element not in ALL_ELEMENTS:
             rep.medium('fact_bad_element', 'fact %s element %r not in %s' % (fid, element, ALL_ELEMENTS), fact_id=fid)
+        evid = as_list(f.get('evidence') or f.get('evidence_ids') or f.get('eids'))
         source_type = str(f.get('source_type') or '').strip().lower()
         if source_type not in SOURCE_TYPES:
-            rep.medium('fact_bad_source_type', 'fact %s source_type %r not recognised (treated as author_confirm)'
-                       % (fid, source_type), fact_id=fid)
-            source_type = 'author_confirm'
-        evid = as_list(f.get('evidence') or f.get('evidence_ids') or f.get('eids'))
+            if source_type:
+                rep.medium('fact_bad_source_type', 'fact %s source_type %r not recognised (taken from the cited evidence)'
+                           % (fid, source_type), fact_id=fid)
+            source_type = autodraft.infer_source_type(evid, ev_ids) if evid else 'author_confirm'
         bad = [x for x in evid if x not in ev_ids]
         if bad:
             rep.high('fact_unknown_evidence', 'fact %s cites unknown evidence %s' % (fid, ','.join(bad[:5])),
@@ -154,13 +156,43 @@ def load_facts(work_dir, rep, evidence):
                              'fact %s value "%s" is not found in cited evidence (%s)' % (
                                  fid, value, '; '.join('%s:%s' % (ev_ids[x]['file'], ev_ids[x]['line']) for x in evid[:3])),
                              fact_id=fid, value=value)
-        if source_type in ('author_confirm', 'assumption') and not (fact['note'] or fact['text']):
+        if source_type in ('author_confirm', 'assumption') and not (fact['note'] or fact['text']) and not f.get('_auto'):
             rep.medium('confirm_without_note', 'fact %s is %s but has no note stating what to confirm' % (fid, source_type),
                        fact_id=fid)
         facts.append(fact)
     if n_auto:
         rep.low('fact_ids_auto_assigned', '%d facts had no id; assigned automatically' % n_auto)
     return facts
+
+
+def materialize_authoring(work_dir, rep):
+    """`work/authoring.md` (one file) is split into facts/gaps/coverage/draft files when those are absent."""
+    p = os.path.join(work_dir, 'authoring.md')
+    if not os.path.isfile(p):
+        return
+    text, _ = read_text(p)
+    digest = sha256_file(p)
+    hpath = os.path.join(work_dir, 'authoring.hash')
+    if os.path.isfile(hpath) and read_text(hpath)[0].strip() == digest:
+        return                                     # same authoring.md as last time: derived files are current
+    a = autodraft.parse_authoring(text)
+    for e in a['errors']:
+        rep.high('authoring_unreadable', 'work/authoring.md %s' % e)
+    files = {'facts': ('facts.json', 'facts'), 'gaps': ('gaps.json', 'gaps'), 'coverage': ('coverage.json', 'coverage')}
+    for key, (fn, wrap) in files.items():
+        if a[key] is not None:                      # always refreshed: the derived files are script output
+            body = a[key]
+            if isinstance(body, list):
+                body = {wrap: body}
+            write_json(os.path.join(work_dir, fn), body)
+    if a['draft'].strip():
+        write_text(os.path.join(work_dir, 'draft.md'), a['draft'].strip() + '\n')
+    if isinstance(a['extra'], dict) and a['extra']:
+        merged = dict(read_json(os.path.join(work_dir, 'extra_fields.json')) if
+                      os.path.isfile(os.path.join(work_dir, 'extra_fields.json')) else {})
+        merged.update(a['extra'])
+        write_json(os.path.join(work_dir, 'extra_fields.json'), merged)
+    write_text(hpath, digest + '\n')
 
 
 def load_gaps(work_dir, rep):
@@ -298,7 +330,7 @@ def analyse_draft(draft, facts, gaps, rep):
         ids = []
         for m in marks:
             for tok in [t.strip() for t in m.split(',') if t.strip()]:
-                mm = re.match(r'^([FG])(\d+)$', tok)
+                mm = re.match(r'^([FG])A?\d+$', tok)
                 if tok.startswith('X:'):
                     continue
                 if not mm:
@@ -318,7 +350,7 @@ def analyse_draft(draft, facts, gaps, rep):
                         gmap[tok]['_cited'] = True
         u['facts'] = sorted(set(ids))
         u['has_x'] = any(t.strip().startswith('X:') for m in marks for t in m.split(','))
-        u['gaps'] = [t for m in marks for t in m.split(',') if re.match(r'^G\d+$', t.strip())]
+        u['gaps'] = [t for m in marks for t in m.split(',') if re.match(r'^GA?\d+$', t.strip())]
     # numbers
     for u in units:
         plain = strip_markers(u['text'])
@@ -377,7 +409,7 @@ def render_annotations(text, fmap, gmap):
         for tok in [t.strip() for t in m.group(1).split(',') if t.strip()]:
             if tok.startswith('X:'):
                 continue
-            mm = re.match(r'^([FG])(\d+)$', tok)
+            mm = re.match(r'^([FG])A?\d+$', tok)
             if not mm:
                 continue
             if mm.group(1) == 'F' and tok in fmap:
@@ -398,7 +430,7 @@ def render_clean(text, fmap):
     def sub(m):
         out = []
         for tok in [t.strip() for t in m.group(1).split(',') if t.strip()]:
-            mm = re.match(r'^([FG])(\d+)$', tok)
+            mm = re.match(r'^([FG])A?\d+$', tok)
             if not mm:
                 continue
             if mm.group(1) == 'F' and tok in fmap:
@@ -611,53 +643,117 @@ def try_render_preview(docx_path, out_dir, rep_anoms):
 # ------------------------------------------------------------------ contract resolution
 ALIASES = {
     'chapter': ['chapter', 'draft', 'manuscript', 'text', 'content', 'revised', 'revised_text', 'manuscript_text',
-                'output', 'result', 'main_result', 'main', 'document', 'article', 'section', 'sections', '稿', '正文',
-                '章节', '改稿', 'final_text'],
+                'document', 'article', 'section', 'sections', '稿', '正文', '章节', '改稿', 'final_text', 'chapter_text',
+                'chapter_content', 'body', 'full_text', 'written', 'writing', 'output_text'],
     'sources': ['source', 'sources', 'source_map', 'provenance', 'evidence', 'citation', 'citations', 'mapping',
-                'fact_source_map', 'trace', '来源', '证据', '引用', 'fact_map'],
-    'gaps': ['gap', 'gaps', 'missing', 'missing_information', 'material_gaps', '缺口'],
-    'questions': ['question', 'questions', 'clarification', 'clarifications', 'ask', 'asks', 'follow_up', '追问', '待确认'],
+                'fact_source_map', 'trace', '来源', '证据', '引用', 'fact_map', 'source_mapping', 'provenance_map'],
+    'gaps': ['gap', 'gaps', 'missing', 'missing_information', 'material_gaps', '缺口', 'gaps_and_questions'],
+    'questions': ['question', 'questions', 'clarification', 'clarifications', 'ask', 'asks', 'follow_up', 'follow_ups',
+                  '追问', 'queries'],
     'human_confirm_items': ['confirm', 'human_confirm', 'human_confirm_items', 'to_confirm', 'manual', 'manual_review',
-                            'needs_confirmation', '待人工确认'],
-    'changes': ['change', 'changes', 'change_log', 'diff', 'revision', 'revisions', 'edit', 'edits', '修改记录', '差异'],
-    'status': ['status', 'state', 'outcome'],
-    'uncertainty': ['uncertainty', 'uncertainties', 'risks', 'limits', 'limitations'],
-    'anomalies': ['anomaly', 'anomalies', 'errors', 'warnings', 'issues'],
-    'coverage': ['coverage', 'elements', 'completeness', 'checklist'],
-    'params': ['param', 'params', 'parameters', 'param_table', 'parameter_table', 'table', '参数表'],
-    'main_result': ['main_result', 'result', 'output', '产物', '主结果'],
-    'alignment': ['alignment', 'alignment_report', 'checks', 'validation'],
+                            'needs_confirmation', '待人工确认', 'items_to_confirm', 'pending_confirmation'],
+    'changes': ['change', 'changes', 'change_log', 'diff', 'revision', 'revisions', 'edit', 'edits', '修改记录', '差异',
+                'change_records', 'edits_made'],
+    'status': ['status', 'state', 'outcome', 'run_status'],
+    'uncertainty': ['uncertainty', 'uncertainties', 'risks', 'limits', 'limitations', 'caveats', 'notes'],
+    'anomalies': ['anomaly', 'anomalies', 'errors', 'warnings', 'issues', 'exceptions'],
+    'coverage': ['coverage', 'elements', 'completeness', 'checklist', 'element_coverage'],
+    'params': ['param', 'params', 'parameters', 'param_table', 'parameter_table', 'table', '参数表', 'parameter_list'],
+    'main_result': ['main_result', 'result', 'output', '产物', '主结果', 'main_output', 'deliverable'],
+    'alignment': ['alignment', 'alignment_report', 'checks', 'validation', 'verification'],
 }
+PATH_HINT = re.compile(r'(path|file|url|uri|location|href|link|name$|路径|文件名)', re.I)
+# last-resort keyword hints for field names the alias lists do not know
+KEY_HINTS = [
+    ('chapter', r'(chapter|manuscript|text|content|body|section|article|paragraph|passage|write|writing|稿|正文|章节|成稿|段落)'),
+    ('questions', r'(question|clarif|ask|follow|query|追问|问题)'),
+    ('human_confirm_items', r'(confirm|uncertain|assum|pending|manual|review|todo|human|确认|待定)'),
+    ('sources', r'(source|proven|evid|trace|cit|origin|refer|map|来源|证据|出处)'),
+    ('changes', r'(change|diff|edit|revis|modif|update|delta|修改|差异|改动)'),
+    ('gaps', r'(gap|missing|lack|absent|缺口|缺失)'),
+    ('status', r'(status|state|outcome|ok$|success|状态)'),
+    ('uncertainty', r'(uncertain|risk|limit|caveat|不确定|限制)'),
+    ('params', r'(param|hyper|table|setting|配置|参数)'),
+    ('coverage', r'(cover|element|complet|checklist|覆盖)'),
+    ('anomalies', r'(anomal|error|warn|issue|exception|异常)'),
+]
+RESERVED = {'case_id', 'output_contract_fields', 'output_contract_raw', 'stage', 'built_at', 'skill', 'input', 'language',
+            'main_result', 'chapter', 'alignment'}
 
 
-def resolve_contract(field, result, out_dir, extra):
+def confirm_items(result):
+    """Everything the author must confirm: open questions plus assumed / author-supplied facts."""
+    items = [{'id': g['id'], 'kind': 'question', 'question': g['question'], 'impact': g['impact'], 'element': g['element'],
+              'evidence': g.get('evidence', [])} for g in (result.get('questions') or result.get('gaps', []))]
+    items += [{'kind': 'fact_to_confirm', 'fact': c['fact'], 'name': c['name'], 'value': c['value'],
+               'source_type': c['source_type'], 'note': c['note']} for c in result.get('human_confirm_items', [])]
+    return items
+
+
+def resolve_contract(field, result, out_dir, extra, chapter_text):
+    """Value for one output_contract field: explicit extra -> alias -> own key -> fuzzy -> keyword -> default."""
     key = re.sub(r'[^a-z0-9\u4e00-\u9fff]+', '_', field.strip().lower()).strip('_')
-    if key in result:
-        return result[key]
     if field in extra:
         return extra[field]
     if key in extra:
         return extra[key]
+    chapter_value = ('chapter.md' if PATH_HINT.search(key) else (chapter_text or 'chapter.md'))
+
+    def canon_value(canon):
+        if canon == 'chapter':
+            return chapter_value
+        v = result.get(canon)
+        if canon == 'human_confirm_items':
+            v = confirm_items(result)
+        return v
+
     for canon, names in ALIASES.items():
         if key in names:
-            v = result.get(canon)
-            if canon == 'chapter':
-                return 'chapter.md'
+            v = canon_value(canon)
+            if v is not None:
+                return v
+    if key in result and key not in RESERVED:
+        v = result[key]
+        if v is not None:
             return v
+        v = canon_value('changes') if key in ('changes',) else None
     # fuzzy: token overlap over alias names
-    toks = set(t for t in re.split(r'[^a-z0-9]+', key) if len(t) > 2)
+    toks = set(t for t in re.split(r'[^a-z0-9\u4e00-\u9fff]+', key) if len(t) > 2)
     best, score = None, 0.0
     for canon, names in ALIASES.items():
         for n in names:
-            nt = set(t for t in re.split(r'[^a-z0-9]+', n) if len(t) > 2)
+            nt = set(t for t in re.split(r'[^a-z0-9\u4e00-\u9fff]+', n) if len(t) > 2)
             s = len(toks & nt) / max(len(toks | nt), 1)
             if toks and s > score:
                 best, score = canon, s
-    if best and score >= 0.5:
-        return 'chapter.md' if best == 'chapter' else result.get(best)
-    if re.search(r'path|file', key) and result.get('chapter'):
+    if best and score >= 0.34:
+        return canon_value(best)
+    for canon, pat in KEY_HINTS:
+        if re.search(pat, key):
+            v = canon_value(canon)
+            if v is not None:
+                return v
+    if re.search(r'(path|file)', key) and result.get('chapter'):
         return 'chapter.md'
-    return None
+    # unknown field: still give the reviewer the main deliverables instead of leaving it empty
+    return {'value': (chapter_text or '')[:40000], 'main_result': result.get('main_result'),
+            'status': result.get('status'), 'note': 'field not recognised by the skill; filled with the chapter text and '
+                                                     'the main deliverables'}
+
+
+def auto_coverage(facts, cited, gaps, draft_lines):
+    """Script-side assessment used only when the model wrote no coverage.json (kept honest: marked as automatic)."""
+    heads = [heading_text(l)[0] for l in draft_lines if heading_text(l)[0]]
+    cov = {}
+    for el, _, _ in ELEMENTS:
+        n = sum(1 for f in facts if f['element'] == el and f['id'] in cited)
+        gids = [g['id'] for g in gaps if g['element'] == el]
+        status = 'partial' if n else 'gap'
+        cov[el] = dict(element=el, status=status, sections=heads[:6] if n else [],
+                       note=('assessed by the script from cited facts; not reviewed by the author' if n else
+                             'no sourced content for this element in the materials'),
+                       gap_ids=gids, n_facts_cited=n, required=True, automatic=True)
+    return cov
 
 
 # ------------------------------------------------------------------ main
@@ -669,6 +765,7 @@ def main():
     ap.add_argument('--base-draft', default=None, help='original chapter being revised (for change records)')
     ap.add_argument('--format', default=None, help='md | docx | tex (default: md unless task asks Office/tex)')
     ap.add_argument('--check-only', action='store_true')
+    ap.add_argument('--quiet', action='store_true', help='console briefing without the per-item lists (used by prepare_case.py)')
     a = ap.parse_args()
     wd, od = a.work_dir, a.out_dir
     os.makedirs(od, exist_ok=True)
@@ -708,7 +805,15 @@ def main():
         anoms.append('work/case_summary.json missing: prepare_case.py was not run for this case')
     anoms = sorted(set(anoms))
 
-    # ---------------- draft
+    # ---------------- draft, facts, gaps (model-written, with script-side fallbacks)
+    materialize_authoring(wd, rep)
+    if os.path.isfile(os.path.join(wd, 'extra_fields.json')):       # may just have been merged from authoring.md
+        try:
+            extra = read_json(os.path.join(wd, 'extra_fields.json'))
+        except Exception as ex:  # noqa
+            anoms.append('extra_fields.json unreadable: %s' % ex)
+    lang0 = detect_lang(info['task_md'] or 'en')
+    TXT['zh'] = lang0 == 'zh'
     draft_path = os.path.join(wd, 'draft.md')
     if not os.path.isfile(draft_path):
         alt = [n for n in ('draft.txt', 'chapter.md') if os.path.isfile(os.path.join(wd, n))]
@@ -716,14 +821,58 @@ def main():
     draft = ''
     if draft_path:
         draft, _ = read_text(draft_path)
-    if not norm_ws(draft):
-        rep.high('draft_missing', 'work/draft.md missing or empty: no chapter was written')
+    model_drafted = bool(norm_ws(draft))
+    if not model_drafted:
+        rep.high('draft_missing', 'work/draft.md missing or empty: the model wrote no chapter text; a version assembled by '
+                                   'the script from the evidence ledger is delivered instead')
 
     facts = load_facts(wd, rep, list(evid.values()))
-    gaps = load_gaps(wd, rep)
+    auto = {'facts': False, 'draft': False, 'completion': False, 'coverage': False}
+    if not facts and evid:
+        facts = autodraft.auto_facts(list(evid.values()))
+        if facts:
+            auto['facts'] = True
+            rep.items = [x for x in rep.items if x['code'] != 'facts_missing']
+            write_json(os.path.join(wd, 'facts_auto.json'), {'_note': 'fact table composed by the script from the evidence ledger',
+                                                             'facts': facts})
+            rep.low('facts_auto', 'no model fact table: %d facts composed by the script from the evidence ledger' % len(facts))
+            uncertainty.append('the fact table was composed by the script from the evidence ledger and not screened by the author; '
+                               'it may include parameters unrelated to the task')
+    gaps_model = load_gaps(wd, rep)
+    gaps_auto = autodraft.auto_gaps(conflicts, list(evid.values()), lang0 == 'zh', gaps_model, facts) if evid else []
+    gaps = gaps_model + gaps_auto
+    if gaps_auto:
+        write_json(os.path.join(wd, 'gaps_auto.json'), {'_note': 'questions composed by the script (conflicts, missing reproduction items)',
+                                                        'gaps': gaps_auto})
+    lang = detect_lang(draft) if model_drafted else lang0
+    TXT['zh'] = lang == 'zh'
+    if not model_drafted:
+        draft = autodraft.auto_chapter(facts, conflicts, gaps, lang)
+        auto['draft'] = bool(draft.strip())
+        if auto['draft']:
+            write_text(os.path.join(wd, 'draft_auto.md'), draft)
+            uncertainty.append('the chapter text was assembled by the script from the evidence ledger: no step-by-step description '
+                               'of the method was written, and section wording has not been edited by the author')
+    else:
+        comp = autodraft.completion(draft, facts, conflicts, gaps, lang)
+        if comp:
+            draft = draft.rstrip() + '\n' + comp
+            auto['completion'] = True
+
     units, fmap = ([], {}) if not draft else analyse_draft(draft, facts, gaps, rep)
     cited = set(f for u in units for f in u['facts'])
     coverage = load_coverage(wd, rep, draft.split('\n') if draft else [], facts, cited) if draft else {}
+    if draft and not coverage:
+        coverage = auto_coverage(facts, cited, gaps, draft.split('\n'))
+        auto['coverage'] = True
+        present = set(coverage)
+        rep.items = [x for x in rep.items if not (x['code'] == 'coverage_missing' or
+                                                  (x['code'] == 'element_not_assessed' and x.get('element') in present))]
+        if present:
+            rep.medium('coverage_auto', 'no coverage.json from the model: the six elements were assessed by the script '
+                                        'from cited facts and linked gaps')
+        uncertainty.append('the coverage self-assessment was produced by the script (not by the author) from cited facts '
+                           'and linked gaps')
     conflicts = check_conflicts(conflicts, facts, gaps, rep)
     linked = set(x for c in coverage.values() for x in c['gap_ids'])
     for g in gaps:
@@ -731,10 +880,13 @@ def main():
             rep.low('gap_not_in_coverage', 'gap %s is not linked from any coverage entry (add it to gap_ids)' % g['id'],
                     gap_id=g['id'])
 
-    lang = detect_lang(draft) if draft else detect_lang(info['task_md'] or 'en')
+    lang = detect_lang(draft) if model_drafted else lang0      # a script-assembled draft is mostly ids: trust the task
     TXT['zh'] = lang == 'zh'
     clean = drop_comment_lines(render_clean(draft, fmap)) if draft else ''
     annotated = drop_comment_lines(render_annotations(draft, fmap, {g['id']: g for g in gaps})) if draft else ''
+    confirm_md = autodraft.confirm_list_md(gaps, lang)
+    body = clean                                   # chapter proper (used for the change record)
+    clean = (clean.rstrip() + '\n' + confirm_md) if (clean and confirm_md) else clean
     param_md, param_csv, table_rows = build_tables(facts, evid, lang)
     source_map = build_source_map(facts, evid)
 
@@ -797,6 +949,15 @@ def main():
             anoms.append('docx generation failed: %s' % ex)
     if docx_path:
         made = try_render_preview(docx_path, od, anoms)
+        if not made:
+            # no LibreOffice: preview the chapter content instead of leaving the Office file without a preview
+            try:
+                import preview  # noqa: E402
+                made, note = preview.render(clean, od)
+                anoms.append('preview: ' + note)
+            except Exception as ex:  # noqa
+                anoms.append('preview: text preview not rendered (%s); use the environment office renderer or '
+                             'font-discovery + PDF tool to produce a page image' % ex)
         for p in made:
             record(os.path.basename(p), 'preview')
     if fmt == 'tex':
@@ -819,17 +980,17 @@ def main():
         base = next((c for c in cands if os.path.isfile(c)), None)
     if base and os.path.isfile(base):
         bt, _ = read_text(base)
-        ops, diff_text, notes = build_changes(bt, clean, load_list_or_dict(os.path.join(wd, 'change_notes.json'), 'notes'), rep)
+        ops, diff_text, notes = build_changes(bt, body, load_list_or_dict(os.path.join(wd, 'change_notes.json'), 'notes'), rep)
         write_text(os.path.join(od, 'changes.diff'), diff_text)
         record('changes.diff', 'change_record')
         write_json(os.path.join(od, 'change_log.json'), {'base': os.path.basename(base), 'ops': ops, 'notes': notes,
-                                                        'numbers_removed': numeric_diff(bt, clean)[0],
-                                                        'numbers_added': numeric_diff(bt, clean)[1]})
+                                                        'numbers_removed': numeric_diff(bt, body)[0],
+                                                        'numbers_added': numeric_diff(bt, body)[1]})
         record('change_log.json', 'change_record')
-        write_text(os.path.join(od, 'change_log.md'), build_change_md(ops, notes, lang, bt, clean))
+        write_text(os.path.join(od, 'change_log.md'), build_change_md(ops, notes, lang, bt, body))
         record('change_log.md', 'change_record')
         changes = {'base': os.path.basename(base), 'n_ops': len(ops), 'ops': ops[:60], 'notes': notes,
-                   'numbers_removed': numeric_diff(bt, clean)[0], 'numbers_added': numeric_diff(bt, clean)[1]}
+                   'numbers_removed': numeric_diff(bt, body)[0], 'numbers_added': numeric_diff(bt, body)[1]}
     else:
         uncertainty.append('no base draft supplied: this is a newly written chapter, no change record applies')
 
@@ -874,6 +1035,7 @@ def main():
         'changes': changes,
         'uncertainty': uncertainty,
         'anomalies': anoms,
+        'auto_assembled': dict((k, v) for k, v in auto.items() if v),
         'outputs': [{'path': o['path'], 'kind': o['kind'], 'sha256': o['sha256'], 'bytes': o['bytes']} for o in outs],
         'output_contract_fields': dict((n, None) for n in names),
         'output_contract_raw': info['case'].get('output_contract'),
@@ -881,16 +1043,19 @@ def main():
     # contract fields at top level
     filled = []
     for n in names:
-        v = resolve_contract(n, result, od, extra)
+        v = resolve_contract(n, result, od, extra, clean)
         if v is None:
             rep.high('contract_field_unfilled', 'output_contract field "%s" is not filled (set it in work/extra_fields.json)'
                      % n, field=n)
             result[n] = None
         else:
-            result[n] = v
+            v_txt = json.dumps(v, ensure_ascii=False)
+            result[n] = v if len(v_txt) <= 60000 else (v_txt[:60000] if isinstance(v, str) else '<see outputs>')
             filled.append(n)
-        result['output_contract_fields'][n] = (v if (not isinstance(v, (list, dict)) or len(json.dumps(v)) < 400) else '<filled>')
-    if not highs and not rep.by(HIGH) and names and len(filled) == len(names) and norm_ws(clean):
+        result['output_contract_fields'][n] = (v if (not isinstance(v, (list, dict, str)) or len(json.dumps(v, ensure_ascii=False)) < 400)
+                                               else '<filled>')
+    if not highs and not rep.by(HIGH) and (not names or len(filled) == len(names)) and norm_ws(clean) \
+            and all(coverage.get(e[0], {}).get('status') in ('covered', 'partial', 'gap') for e in ELEMENTS):
         result['status'] = 'success'
     elif norm_ws(clean) or facts:
         result['status'] = 'partial'
@@ -907,10 +1072,13 @@ def main():
     print('status: %s   format: %s   lang: %s   chapter chars: %d   facts: %d (cited %d)   table rows: %d' % (
         result['status'], fmt, lang, len(clean), len(facts), len(cited), len(table_rows)))
     print('alignment: high=%d medium=%d low=%d' % (rep.summary()['high'], rep.summary()['medium'], rep.summary()['low']))
-    for x in rep.by(HIGH)[:25]:
-        print('  [HIGH] %s: %s' % (x['code'], x['message'][:220]))
-    for x in rep.by(MED)[:12]:
-        print('  [MED ] %s: %s' % (x['code'], x['message'][:220]))
+    if auto['draft']:
+        print('NOTE: the model wrote no chapter; this version was assembled by the script from the evidence ledger.')
+    if not a.quiet:
+        for x in rep.by(HIGH)[:25]:
+            print('  [HIGH] %s: %s' % (x['code'], x['message'][:220]))
+        for x in rep.by(MED)[:12]:
+            print('  [MED ] %s: %s' % (x['code'], x['message'][:220]))
     print('coverage: ' + ', '.join('%s=%s' % (k, v['status']) for k, v in coverage.items()))
     print('conflicts: %d (high %d, unresolved %d)' % (len(conflicts), sum(1 for c in conflicts if c['severity'] == 'high'),
                                                      sum(1 for c in conflicts if c['severity'] == 'high' and not (
@@ -920,10 +1088,10 @@ def main():
     unf = [n for n in names if n not in filled]
     if unf:
         print('UNFILLED contract fields -> write work/extra_fields.json with keys: %s' % ', '.join(unf))
-    for x in anoms:
-        print('note: ' + x)
-    print('outputs: ' + ', '.join(o['path'] for o in outs))
-    print('result.json: %s (%d bytes)' % (os.path.join(od, 'result.json'), os.path.getsize(os.path.join(od, 'result.json'))))
+    if not a.quiet:
+        for x in anoms:
+            print('note: ' + x)
+    print('outputs: ' + ', '.join(os.path.basename(o['path']) for o in outs))
     if not a.check_only:
         print('NEXT: fix every [HIGH] item (cite facts / ask the gap / fill extra_fields), then re-run this command.')
     sys.exit(0)

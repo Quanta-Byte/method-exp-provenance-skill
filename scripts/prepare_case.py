@@ -136,6 +136,8 @@ def main():
     ap.add_argument('--out-dir', default='/app/output')
     ap.add_argument('--task-md', default=None, help='override path of task.md')
     ap.add_argument('--no-extract', action='store_true')
+    ap.add_argument('--no-build', action='store_true', help='do not assemble a first version of the deliverables')
+    ap.add_argument('--quiet', action='store_true', help='briefing without the material/evidence lists')
     a = ap.parse_args()
     os.makedirs(a.work_dir, exist_ok=True)
     os.makedirs(a.out_dir, exist_ok=True)
@@ -148,6 +150,14 @@ def main():
     names, shape = contract_field_names(case.get('output_contract'))
 
     files, skipped = inventory(a.input_dir, a.work_dir)
+    extracted_notes = []
+    if not a.no_extract:
+        import extract_docs  # noqa: E402
+        extracted_notes, made = extract_docs.extract_all(a.input_dir, os.path.join(a.work_dir, 'extracted'), files)
+        if made:
+            files, skipped = inventory(a.input_dir, a.work_dir)   # picked up under work/extracted/
+            for m in made:
+                print('extracted: %s' % os.path.basename(m))
     write_inventory_md(files, os.path.join(a.work_dir, 'inventory.md'), skipped)
 
     # material text pointers inside case.json (paths mentioned in the case definition)
@@ -171,52 +181,78 @@ def main():
                    contract_raw=case.get('output_contract'),
                    files=[dict(rel=r['rel'], category=r['category'], size=r['size'], lines=r.get('lines', 0),
                                sha256=r['sha256'], text=(r['text'] is not None)) for r in files],
-                   skipped=skipped, material_pointers=pointers,
+                   skipped=skipped, material_pointers=pointers, extraction=extracted_notes,
                    evidence_items=len(items), evidence_index_lines=n_lines, conflicts=conflicts)
     write_json(os.path.join(a.work_dir, 'case_summary.json'), summary)
 
     # early honest result so /app/output always has something truthful
     early = dict(case_id=info['case_id'], status='partial', stage='prepared',
                 note='Materials inventoried and evidence ledger built; chapter not written yet.',
-                prepared_at=summary['prepared_at'])
+                prepared_at=summary['prepared_at'], gaps=[], uncertainty=['chapter not written yet: only the evidence '
+                                                                          'ledger has been built'])
     for n in names:
         if n in ('case_id', 'stage', 'note', 'prepared_at'):
             continue                      # contract names never overwrite bookkeeping keys
         early[n] = early.get(n) if n in early else None
     write_json(os.path.join(a.out_dir, 'result.json'), early)
 
+    # a script-assembled first version of the deliverables, so /app/output is complete before any model writing
+    built = ''
+    if not a.no_build:
+        try:
+            import subprocess  # noqa: E402
+            r = subprocess.run([sys.executable, '-W', 'ignore', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                             'build_result.py'),
+                                '--input-dir', a.input_dir, '--work-dir', a.work_dir, '--out-dir', a.out_dir,
+                                '--quiet'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+            built = r.stdout.decode('utf-8', 'replace')
+        except Exception as ex:  # noqa
+            built = 'auto build failed: %s' % ex
+
     # ---------------- briefing
-    print('== CASE ==')
-    print('case_id: %s' % info['case_id'])
-    print('case.json: %s  (keys: %s)' % (info['case_path'], ', '.join(summary['case_keys']) or '-'))
-    print('task.md: %s  (%d chars)' % (info['task_path'], len(info['task_md'])))
+    # ---------------- briefing (quiet: only what the next step needs)
+    def say(s=''):
+        print(s) if not a.quiet else None
+
+    def show(s=''):
+        print(s)
+
+    show('case_id: %s' % info['case_id'])
+    say('case.json: %s  (keys: %s)' % (info['case_path'], ', '.join(summary['case_keys']) or '-'))
+    say('task.md: %s  (%d chars)' % (info['task_path'], len(info['task_md'])))
     if info['notes']:
-        print('notes: ' + ' | '.join(info['notes']))
-    print('output_contract fields (%s): %s' % (shape, ', '.join(names) if names else '(none stated)'))
+        for n in info['notes']:
+            show('note: ' + n)
+    show('output_contract fields (%s): %s' % (shape, ', '.join(names) if names else '(none stated)'))
     if pointers:
-        print('material pointers in case.json:')
+        say('material pointers in case.json:')
         for k, v in pointers[:40]:
-            print('  %s -> %s' % (k, v))
-    print('\n== MATERIALS ==')
+            say('  %s -> %s' % (k, v))
+    say('\n== MATERIALS ==')
     for r in files:
-        print('%-52s %-9s %9d B %7s lines %s' % (r['rel'][:52], r['category'], r['size'],
-                                                 r.get('lines', '-'), '' if r['text'] is not None else '[binary/needs extraction]'))
-    for s in skipped:
-        print('! ' + s)
-    print('\n== EVIDENCE ==')
-    print('items: %d  (index: %s/evidence_index.md, %d lines; full: evidence.json)' % (len(items), a.work_dir, n_lines))
+        say('%-52s %-9s %9d B %7s lines %s' % (r['rel'][:52], r['category'], r['size'],
+                                              r.get('lines', '-'), '' if r['text'] is not None else '[binary/needs extraction]'))
+    say('\n== EVIDENCE ==')
+    say('items: %d  (index: %s/evidence_index.md, %d lines; full: evidence.json)' % (len(items), a.work_dir, n_lines))
     per = {}
     for it in items:
         per[it['file']] = per.get(it['file'], 0) + 1
-    print('per file: ' + ', '.join('%s=%d' % kv for kv in sorted(per.items())))
-    print('conflicts: %d (high: %d)  -> %s/conflicts.json' % (
+    say('per file: ' + ', '.join('%s=%d' % kv for kv in sorted(per.items())))
+    say('evidence index: %s/evidence_index.md (%d lines)' % (a.work_dir, n_lines))
+    show('conflicts: %d (high: %d)  -> %s/conflicts.json' % (
         len(conflicts), sum(1 for c in conflicts if c['severity'] == 'high'), a.work_dir))
     for c in conflicts[:12]:
-        print('  [%s] %s : %s  (from %s)' % (c['severity'], c['key'], ' vs '.join(c['values'][:4]),
-                                           ', '.join(sorted(set(e['file'] for e in c['evidence']))[:3])))
-    print('\nNEXT: read task.md + evidence_index.md, then write work/facts.json, work/gaps.json, '
-          'work/coverage.json and work/draft.md (formats in SKILL.md), then run build_result.py.')
-
+        if c['severity'] == 'high' or not a.quiet:
+            show('  [%s] %s : %s  (from %s)' % (c['severity'], c['key'], ' vs '.join(c['values'][:4]),
+                                               ', '.join(sorted(set(e['file'] for e in c['evidence']))[:3])))
+    for s in skipped:
+        show('! ' + s)
+    for n in extracted_notes:
+        show('extract: ' + n)
+    if built:
+        show('\n== FIRST VERSION (script-assembled, already in %s) ==' % a.out_dir)
+        show(built.strip()[:1800])
+    show('\nNEXT: read task.md + evidence_index.md, write ONE file work/authoring.md (format in SKILL.md), run build_result.py again.')
 
 def json_short(x):
     s = str(x)

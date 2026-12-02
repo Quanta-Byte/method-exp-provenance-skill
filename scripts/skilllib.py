@@ -7,7 +7,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
-SKILL_VERSION = '1.0.0'
+SKILL_VERSION = '2.0.0'
 
 # 六类要素（题目要求必须写到的内容）及其在正文中的常见归属
 ELEMENTS = [

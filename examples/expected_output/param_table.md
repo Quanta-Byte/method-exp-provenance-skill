@@ -15,6 +15,7 @@
 | 权重衰减 | 0.0005 |  | SGD | config | materials/config.yaml.txt:L16 | F014 |
 | 随机种子 | 42 |  | 训练 | config | materials/config.yaml.txt:L18; materials/run.sh.txt:L3 | F016 |
 | dropout | 0.0 |  | 分类头 | code | materials/model.py:L5 | F018 |
+| 启动脚本中的批量大小（与配置不一致） | 64 |  | run.sh.txt | script | materials/run.sh.txt:L3 | F030 |
 | 图像总数 | 60000 | 张 | CIFAR-10 | data_doc | materials/README_dataset.md:L3 | F020 |
 | 官方训练集规模 | 50000 | 张 | 官方训练划分 | data_doc | materials/README_dataset.md:L4; materials/train_log.txt:L4 | F021 |
 | 官方测试集规模 | 10000 | 张 | 测试划分 | data_doc | materials/README_dataset.md:L4; materials/train_log.txt:L4 | F022 |

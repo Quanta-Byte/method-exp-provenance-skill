@@ -1,26 +1,28 @@
-# tests/run_example.py 最近一次运行输出（Windows, Python 3.13.18）
+# tests/run_example.py 最近一次运行输出（Windows, Python 3.13.5）
 # 本地临时目录已替换为 <tmp>。
 PASS prepare runs
 PASS evidence harvested from config/log/script/code/csv/doc
 PASS batch-size conflict detected as high
-PASS early honest partial result written before drafting
+PASS one command: a complete first version is on disk before any model writing
+PASS one command: the script-assembled version says so
+PASS pdf/office extraction is reported per file (none needed here)
 == RESULT ==
-status: success   format: md   lang: zh   chapter chars: 862   facts: 30 (cited 30)   table rows: 21
+status: success   format: md   lang: zh   chapter chars: 1256   facts: 30 (cited 30)   table rows: 21
 alignment: high=0 medium=0 low=2
 coverage: steps=gap, settings=covered, parameters=covered, datasets=covered, baselines=gap, repro_limits=partial
 conflicts: 4 (high 1, unresolved 0)
 gaps/questions: 5   human-confirm items: 0
 contract fields: 6 filled / 6  (status, chapter, source_map, gaps, questions, to_confirm)
 note: preview: no LibreOffice/soffice found; PDF/PNG preview not rendered
-outputs: chapter_annotated.md, param_table.md, param_table.csv, fact_source_map.json, coverage_report.json, alignment_report.json, gaps_and_questions.md, chapter.md, chapter.docx, changes.diff, change_log.json, change_log.md
-result.json: <tmp> (62665 bytes)
+note: preview: rendered from the chapter text with Pillow using msyh.ttc (content preview; not the Word page layout)
+outputs: chapter_annotated.md, param_table.md, param_table.csv, fact_source_map.json, coverage_report.json, alignment_report.json, gaps_and_questions.md, chapter.md, chapter.docx, chapter_preview_p01.png, changes.diff, change_log.json, change_log.md
 NEXT: fix every [HIGH] item (cite facts / ask the gap / fill extra_fields), then re-run this command.
 
 PASS build runs
 PASS happy path status == success
 PASS all six elements assessed
 PASS all output_contract fields filled
-PASS contract field "to_confirm" resolved via alias
+PASS contract field "to_confirm" resolved via alias (questions + facts to confirm)
 PASS every table row carries a source locator
 PASS conflict resolved by a question
 PASS clean chapter has no markers
@@ -41,11 +43,14 @@ PASS fault: fact value absent from evidence caught
 PASS fault: unsourced number in prose caught
 PASS fault: X-marked non-fact number is tolerated
 PASS fault injection -> status partial
-PASS missing gaps.json -> high conflict becomes unaddressed
 PASS gap markers without gaps.json -> unknown_marker
-PASS missing coverage.json -> coverage_missing + element_not_assessed
-PASS empty work dir -> status failed, no crash
-PASS empty work dir -> draft_missing reported
+PASS missing gaps.json -> the script asks about the high conflict itself
+PASS missing coverage.json -> assessed by the script and labelled so
+PASS still partial: the dangling gap markers are unresolved
+PASS zero model files -> script-assembled chapter on disk, no crash
+PASS zero model files -> draft_missing reported and honest about the origin
+PASS zero model files -> contract fields filled with real content
+PASS zero model files -> zh task gives a zh chapter and zh markers
 PASS missing input dir -> failed, reported, no crash
 PASS contract shapes: list
 PASS contract shapes: dict{fields}
@@ -61,5 +66,17 @@ PASS one-line JSON: every key gets the real line number
 PASS echoed command line in a log yields flag values, not prose keys
 PASS container file (PDF) is flagged for extraction, text file is read
 PASS reader-facing markers follow the chapter language
+PASS authoring.md: build runs
+PASS authoring.md: status == success with no HIGH item
+PASS authoring.md: same number of facts as rows, no script fallback used
+PASS authoring.md: compact fact rows and object rows are both accepted
+PASS authoring.md: yields the same clean chapter as the four-file version
+PASS authoring.md edited -> draft.md refreshed on the next build
+PASS auto facts: elements are assigned by key tokens, not substrings
+PASS authoring parser: headings + fenced json + trailing draft
+PASS authoring parser: fences only (no headings) -> first block is facts, rest is draft
+PASS docx extraction (stdlib zip+xml): headings, paragraphs, tables
+PASS unreadable PDF is reported, not faked
+PASS text preview: paginated PNG pages (skipped when Pillow is missing)
 
-49 passed, 0 failed
+66 passed, 0 failed

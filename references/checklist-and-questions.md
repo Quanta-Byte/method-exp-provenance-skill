@@ -1,6 +1,6 @@
 # 六类要素自查清单与追问模板
 
-第 3 步写 `coverage.json` 和 `gaps.json` 时逐项对照。每一项只回答三种情况：**材料里有且已写入**（covered）/ **材料里有一部分，其余在 gaps**（partial）/ **材料里没有，已追问**（gap）。
+在 `authoring.md` 的 `## coverage` 和 `## gaps` 段逐项对照。每一项只回答三种情况：**材料里有且已写入**（covered）/ **材料里有一部分，其余在 gaps**（partial）/ **材料里没有，已追问**（gap）。
 
 ## 1. 自查清单
 
@@ -71,7 +71,7 @@
 | 填空式模板 | 把模板句换上数字，没有步骤与判断条件 | 步骤必须逐步引用材料证据 |
 | 冲突被悄悄抹平 | 配置与脚本不一致，正文只写一个 | `unaddressed_conflict` 拦截，必须追问或说明取舍 |
 
-## 4. `coverage.json` 与 `gaps.json` 的关系
+## 4. `## coverage` 段与 `## gaps` 段的关系
 
 - 每个 `partial` / `gap` 的要素至少挂一条 gap（`gap_ids`）。
 - 每条 gap 最好只问一件事，便于作者逐条回复；回复后把对应事实从 `author_confirm` 改为材料类并补证据，或删除该 gap。

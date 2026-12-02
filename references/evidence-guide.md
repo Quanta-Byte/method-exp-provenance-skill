@@ -35,7 +35,7 @@
 
 ## 4. PDF / Office / 图片材料
 
-1. 用环境内工具提取文本：`pdf-text-tool`（或 `pdftotext -layout`）、`ocr-tool`（扫描件）、`pandoc` / `python-docx`（Word）。
+1. `prepare_case.py` 已自动处理：Word / PPT / Excel 用标准库解析，PDF 依次尝试 `pdftotext`、PyMuPDF、pypdf、pdfminer。控制台出现 `extract: … needs OCR` 或 `no PDF text extractor` 时，改用环境内工具（`pdf-text-tool`、`ocr-tool`、`pandoc`）提取，结果存为 `work/extracted/<原名>.md`，重跑第 1 步。
 2. 保存为 `work/extracted/<原文件名>.md`，**保留段落换行**；页码可用 `<!-- page 3 -->` 注释标出。
 3. 重跑第 1 步命令，`extracted/` 会被并入账本，角色为 `extracted`。
 4. 提取失败或版面乱序：在 `gaps` 写明哪份材料无法读取，只处理可可靠读取的部分。
