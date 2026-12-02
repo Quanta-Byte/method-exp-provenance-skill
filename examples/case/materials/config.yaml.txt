@@ -1,0 +1,19 @@
+# training configuration (示意材料)
+model:
+  name: resnet18
+  num_classes: 10
+data:
+  dataset: CIFAR-10
+  root: ./data
+  image_size: 32
+  batch_size: 128
+  num_workers: 4
+train:
+  epochs: 100
+  optimizer: sgd
+  learning_rate: 0.1
+  momentum: 0.9
+  weight_decay: 0.0005
+  lr_scheduler: cosine
+  seed: 42
+  amp: false

@@ -1,0 +1,303 @@
+{
+  "_note": "示意输出：result.json 的摘要，非正式测试案例结果",
+  "case_id": "demo-case-001",
+  "status": "success",
+  "main_result": {
+    "chapter": "chapter.md",
+    "annotated_chapter": "chapter_annotated.md",
+    "parameter_table": "param_table.md",
+    "format": "md",
+    "chars": 862,
+    "headings": [
+      "4.3 实验设置",
+      "4.4 参数"
+    ]
+  },
+  "facts": {
+    "n": 30,
+    "by_element": {
+      "settings": 6,
+      "parameters": 15,
+      "datasets": 7,
+      "results": 2
+    },
+    "by_source_type": {
+      "log": 7,
+      "config": 13,
+      "code": 1,
+      "data_doc": 8,
+      "script": 1
+    },
+    "cited_in_draft": 30
+  },
+  "coverage": {
+    "steps": {
+      "status": "gap",
+      "sections": [],
+      "n_facts_cited": 0,
+      "gap_ids": [
+        "G005"
+      ],
+      "note": "任务未要求，材料中也没有逐步的实验记录"
+    },
+    "settings": {
+      "status": "covered",
+      "sections": [
+        "4.3 实验设置"
+      ],
+      "n_facts_cited": 6,
+      "gap_ids": [],
+      "note": "硬件、软件版本、种子、单轮耗时均来自日志与配置"
+    },
+    "parameters": {
+      "status": "covered",
+      "sections": [
+        "4.4 参数"
+      ],
+      "n_facts_cited": 15,
+      "gap_ids": [
+        "G001"
+      ],
+      "note": "批量大小存在冲突，已在正文标注"
+    },
+    "datasets": {
+      "status": "covered",
+      "sections": [
+        "4.3 实验设置"
+      ],
+      "n_facts_cited": 7,
+      "gap_ids": [
+        "G004"
+      ],
+      "note": "名称、规模、划分、预处理均有来源；训练集实际数量待确认"
+    },
+    "baselines": {
+      "status": "gap",
+      "sections": [],
+      "n_facts_cited": 0,
+      "gap_ids": [
+        "G002"
+      ],
+      "note": "材料中没有基线信息"
+    },
+    "repro_limits": {
+      "status": "partial",
+      "sections": [
+        "4.3 实验设置"
+      ],
+      "n_facts_cited": 0,
+      "gap_ids": [
+        "G003"
+      ],
+      "note": "已给出配置、脚本、日志出处；代码版本与依赖清单缺失"
+    }
+  },
+  "alignment_summary": {
+    "high": 0,
+    "medium": 0,
+    "low": 2
+  },
+  "alignment_high": [],
+  "alignment_low": null,
+  "conflicts": [
+    {
+      "key": "batch_size",
+      "severity": "high",
+      "values": [
+        "128",
+        "64"
+      ],
+      "resolved_by": {
+        "gaps": [
+          "G001"
+        ],
+        "facts": []
+      }
+    },
+    {
+      "key": "acc",
+      "severity": "info",
+      "values": [
+        "0.421",
+        "0.557",
+        "0.934",
+        "42.1",
+        "55.7",
+        "93.4"
+      ],
+      "resolved_by": {
+        "gaps": [],
+        "facts": []
+      }
+    },
+    {
+      "key": "epoch",
+      "severity": "info",
+      "values": [
+        "1",
+        "100",
+        "2"
+      ],
+      "resolved_by": {
+        "gaps": [],
+        "facts": []
+      }
+    },
+    {
+      "key": "loss",
+      "severity": "info",
+      "values": [
+        "0.2120",
+        "1.1204",
+        "1.5230"
+      ],
+      "resolved_by": {
+        "gaps": [],
+        "facts": []
+      }
+    }
+  ],
+  "changes": {
+    "base": "draft_v1.md",
+    "n_ops": 2,
+    "ops": [
+      {
+        "op": "replace",
+        "base_paragraphs": [
+          1,
+          2,
+          3
+        ],
+        "new_paragraphs": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "removed": [
+          "# 4 方法",
+          "## 4.3 实验设置（初稿）",
+          "我们在 CIFAR-10 上训练 ResNet-18，批量大小为 256，训练 100 个 epoch。使用带动量的 SGD，学习率为 0.01。 数据集划分为训练集、验证集和测试集。所有实验在同一台服务器上完成。"
+        ],
+        "added": [
+          "## 4.3 实验设置",
+          "本节描述训练、验证与测试的运行条件。全部实验在单块 NVIDIA GeForce RTX 3090 上完成，CUDA 版本为 11.8，PyTorch 版本为 2.1.0，Python 版本为 3.10.9。训练使用 `materials/config.yaml.txt` 中的配置，由 `materials/run.sh.txt` 启动，单个 epoch 的训练耗时约 181 s。训练随机种子固定为 42，未使用混合精度训练。",
+          "数据集为 CIFAR-10，共 60000 张图像。官方划分为 50000 张训练图像和 10000 张测试图像，没有官方验证集。我们从训练集中随机留出 5000 张作为验证集，留出时的随机种子为 42〔待确认 G004〕。训练阶段使用填充为 4 像素的随机裁剪和水平翻转，测试阶段只做归一化。",
+          "在测试集上，日志记录的单次测试准确率为 92.7%，3 次重复的均值为 92.5%（标准差 0.3 个百分点）。材料中没有对照方法的信息〔待确认 G002〕。"
+        ]
+      },
+      {
+        "op": "replace",
+        "base_paragraphs": [
+          5
+        ],
+        "new_paragraphs": [
+          6,
+          7,
+          8
+        ],
+        "removed": [
+          "模型使用 dropout 0.5。输入分辨率 32。训练在 3 种随机种子下重复。"
+        ],
+        "added": [
+          "| 参数 | 取值 | 作用对象 | 来源 | |---|---|---|---| | 批量大小 | 128 | 训练数据加载 | config.yaml.txt、训练日志〔待确认 G001〕 | | 数据加载线程数 | 4 | 训练数据加载 | config.yaml.txt |",
+          "骨干网络为 ResNet-18，输出类别数为 10，输入分辨率为 32 像素，分类头的 dropout 为 0.0。训练共 100 个 epoch，优化器为 SGD，初始学习率为 0.1，动量为 0.9，权重衰减为 0.0005，学习率按余弦方式衰减。",
+          "批量大小在材料之间存在不一致：配置文件和训练日志为 128，启动脚本写的是 64，正文中暂按配置文件取值，待作者确认〔待确认 G001〕。完整的参数及其来源见随稿的参数表。复现所需的代码版本和依赖清单未包含在材料中〔待确认 G003〕。"
+        ]
+      }
+    ],
+    "notes": [],
+    "numbers_removed": [
+      "256",
+      "0.01",
+      "0.5"
+    ],
+    "numbers_added": [
+      "3090",
+      "11.8",
+      "2.1",
+      "0",
+      "3.10",
+      "9",
+      "181",
+      "42",
+      "60000",
+      "50000",
+      "10000",
+      "5000",
+      "4",
+      "92.7",
+      "92.5",
+      "0.3",
+      "128",
+      "10",
+      "0.0",
+      "0.1",
+      "0.9",
+      "0.0005",
+      "64"
+    ]
+  },
+  "gaps": [
+    {
+      "id": "G001",
+      "element": "parameters",
+      "kind": "conflict",
+      "question": "训练实际使用的批量大小是 128 还是 64？config.yaml.txt 与训练日志为 128，run.sh.txt 启动脚本写的是 64。请确认是否运行时用命令行覆盖了配置，或脚本已过期。",
+      "impact": "批量大小影响学习率与训练时间的可复现性；写错会让读者按 64 训练得到不同的曲线。"
+    },
+    {
+      "id": "G002",
+      "element": "baselines",
+      "kind": "missing",
+      "question": "本实验的对照方法有哪些？请提供各基线的名称、版本/来源、是否使用相同的数据划分与训练预算，以及评价指标的统计方式。",
+      "impact": "没有基线信息就无法写出可比的对照结论，正文中不能出现“优于基线”的表述。"
+    },
+    {
+      "id": "G003",
+      "element": "repro_limits",
+      "kind": "missing",
+      "question": "能否提供代码仓库的提交哈希、依赖清单（如 requirements.txt 或环境导出文件）与完整的启动命令？",
+      "impact": "缺少代码版本与依赖版本，读者无法还原软件环境，复现结果可能不可比。"
+    },
+    {
+      "id": "G004",
+      "element": "datasets",
+      "kind": "unclear",
+      "question": "从 50000 张官方训练图像中留出 5000 张作为验证集后，实际参与训练的是 45000 张吗？",
+      "impact": "训练样本数不写清会让读者对划分比例产生歧义。"
+    },
+    {
+      "id": "G005",
+      "element": "steps",
+      "kind": "missing",
+      "question": "本次任务只要求“实验设置”和“参数”两节；方法步骤一节是否沿用初稿其他章节，不需要在本稿中补写？",
+      "impact": "若需要补写步骤序列，则需提供训练流程的逐步记录。"
+    }
+  ],
+  "output_contract_fields": {
+    "status": "partial",
+    "chapter": "## 4.3 实验设置\n\n\n本节描述训练、验证与测试的运行条件。全部实验在单块 NVIDIA GeForce RTX 3090 上完成，CUDA 版本为 11.8，PyTorch 版本为 2.1.0，Python 版本为 3.10.9。训练使用 `materials/config.yaml.txt` 中的配置，由 `materials/run.sh.txt` 启动，单个 epoch 的训练耗时约 181 s。训练随机种子固定为 42，未使用混合精度训练。\n\n数据集为 CIFAR-10，共 60000 张图像。官方划分为 50000 张训练图像和 10000 张测试图像，没有官方验证集。我们从训练集中随机留出 5000 张作为验证集，留出时的随机种子为 42〔待确认 G004〕。训练阶段使用填充为 4 像素的随机裁剪和水平翻转，测试阶段只做归一化。\n\n在测试集上，日志记录的单次测试准确率为 92.7%，3 次重复的均值为 92.5%（标准差 0.3 个百分点）。材料中没有对照方法的信息〔待确认 G002〕。\n\n## 4.4 参数\n\n| 参数 | 取值 | 作用对象 | 来源 |\n|---|---|---|---|\n| 批量大小 | 128 | 训练数据加载 | config.yaml.txt、训练日志〔待确认 G001〕 |\n| 数据加载线程数 | 4 | 训练数据加载 | config.yaml.txt |\n\n骨干网络为 ResNet-18，输出类别数为 10，输入分辨率为 32 像素，分类头的 dropout 为 0.0。训练共 100 个 epoch，优化器为 SGD，初始学习率为 0.1，动量为 0.9，权重衰减为 0.0005，学习率按余弦方式衰减。\n\n批量大小在材料之间存在不一致：配置文件和训练日志为 128，启动脚本写的是 64，正文中暂按配置文件取值，待作者确认〔待确认 G001〕。完整的参数及其来源见随稿的参数表。复现所需的代码版本和依赖清单未包含在材料中〔待确认 G003〕。\n",
+    "source_map": "<filled>",
+    "gaps": "<filled>",
+    "questions": "<filled>",
+    "to_confirm": []
+  },
+  "outputs": [
+    "chapter_annotated.md",
+    "param_table.md",
+    "param_table.csv",
+    "fact_source_map.json",
+    "coverage_report.json",
+    "alignment_report.json",
+    "gaps_and_questions.md",
+    "chapter.md",
+    "chapter.docx",
+    "changes.diff",
+    "change_log.json",
+    "change_log.md"
+  ],
+  "anomalies": [
+    "preview: no LibreOffice/soffice found; PDF/PNG preview not rendered"
+  ]
+}

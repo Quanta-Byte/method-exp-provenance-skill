@@ -1,0 +1,11 @@
+{
+  "_note": "示意输出：六类要素的覆盖自评。status 取 covered / partial / gap，非正式测试案例结果。",
+  "coverage": [
+    {"element": "steps", "status": "gap", "sections": [], "note": "任务未要求，材料中也没有逐步的实验记录", "gap_ids": ["G005"]},
+    {"element": "settings", "status": "covered", "sections": ["4.3 实验设置"], "note": "硬件、软件版本、种子、单轮耗时均来自日志与配置", "gap_ids": []},
+    {"element": "parameters", "status": "covered", "sections": ["4.4 参数"], "note": "批量大小存在冲突，已在正文标注", "gap_ids": ["G001"]},
+    {"element": "datasets", "status": "covered", "sections": ["4.3 实验设置"], "note": "名称、规模、划分、预处理均有来源；训练集实际数量待确认", "gap_ids": ["G004"]},
+    {"element": "baselines", "status": "gap", "sections": [], "note": "材料中没有基线信息", "gap_ids": ["G002"]},
+    {"element": "repro_limits", "status": "partial", "sections": ["4.3 实验设置"], "note": "已给出配置、脚本、日志出处；代码版本与依赖清单缺失", "gap_ids": ["G003"]}
+  ]
+}

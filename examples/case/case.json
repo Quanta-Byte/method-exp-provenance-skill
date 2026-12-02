@@ -1,0 +1,17 @@
+{
+  "case_id": "demo-case-001",
+  "title": "示意案例：图像分类实验的实验设置与参数（非正式测试案例）",
+  "output_contract": {
+    "fields": ["status", "chapter", "source_map", "gaps", "questions", "to_confirm"]
+  },
+  "materials": [
+    "materials/config.yaml.txt",
+    "materials/train_log.txt",
+    "materials/run.sh.txt",
+    "materials/README_dataset.md",
+    "materials/model.py",
+    "materials/metrics.csv",
+    "materials/draft_v1.md"
+  ],
+  "draft": "materials/draft_v1.md"
+}
